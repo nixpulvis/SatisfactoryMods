@@ -184,6 +184,16 @@ void FHypertubeDestinationsModule::StartupModule()
 		scope(player, connectionEnteredThrough);
 	});
 
+	SUBSCRIBE_METHOD_AFTER(UFGCharacterMovementComponent::UpdatePendingJunctionInfo, [](UFGCharacterMovementComponent* movementComponent) {
+		if (AFGCharacterPlayer* player = Cast<AFGCharacterPlayer>(movementComponent->GetOwner()); IsValid(player) && player->HasAuthority())
+		{
+			if (AHypertubeDestinationSubsystem* subsystem = AHypertubeDestinationSubsystem::Get(player))
+			{
+				subsystem->ShowPlannedExit(player);
+			}
+		}
+	});
+
 	SUBSCRIBE_METHOD(UFGCharacterMovementComponent::PipeHyperForceExit, [](auto& scope, UFGCharacterMovementComponent* movementComponent, const bool ragdollCharacter) {
 		if (AFGCharacterPlayer* player = Cast<AFGCharacterPlayer>(movementComponent->GetOwner()); IsValid(player) && player->HasAuthority())
 		{

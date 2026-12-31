@@ -3,6 +3,7 @@
 #include "Buildables/FGBuildablePipeHyperJunction.h"
 #include "Buildables/FGPipeHyperStart.h"
 #include "Engine/World.h"
+#include "FGCharacterMovementComponent.h"
 #include "FGCharacterPlayer.h"
 #include "FGPipeConnectionComponent.h"
 #include "HypertubeRoutePlanner.h"
@@ -13,17 +14,6 @@ namespace
 {
 	constexpr int32 HypertubeDestinationMaxNameLength = 64;
 	const TCHAR* HypertubeDestinationDefaultName = TEXT("Unnamed Hypertube Entrance");
-
-	bool PrimeVanillaJunctionSelection(AFGCharacterPlayer* Player, const FHypertubeRouteDecision& Decision)
-	{
-		if (!IsValid(Player) || !IsValid(Decision.IncomingConnection.Get()) || !IsValid(Decision.OutgoingConnection.Get()))
-		{
-			return false;
-		}
-
-		Player->Server_UpdateHyperJunctionOutputConnection(Decision.IncomingConnection.Get(), Decision.OutgoingConnection.Get());
-		return true;
-	}
 }
 
 AHypertubeDestinationSubsystem::AHypertubeDestinationSubsystem()
@@ -246,11 +236,6 @@ bool AHypertubeDestinationSubsystem::SelectDestination(AFGCharacterPlayer* Playe
 	Route.TopologyRevision = TopologyRevision;
 	FHypertubeRoutePlan& StoredRoute = ActiveRoutes.FindOrAdd(Player);
 	StoredRoute = MoveTemp(Route);
-
-	if (StoredRoute.Decisions.IsValidIndex(StoredRoute.CurrentDecisionIndex))
-	{
-		PrimeVanillaJunctionSelection(Player, StoredRoute.Decisions[StoredRoute.CurrentDecisionIndex]);
-	}
 	return true;
 }
 
@@ -348,11 +333,38 @@ bool AHypertubeDestinationSubsystem::TryRouteJunctionExit(AFGCharacterPlayer* Pl
 	Route->LastRoutedJunction = Junction;
 	Route->LastRoutedExit = OutExit;
 	++Route->CurrentDecisionIndex;
-	if (Route->Decisions.IsValidIndex(Route->CurrentDecisionIndex))
-	{
-		PrimeVanillaJunctionSelection(Player, Route->Decisions[Route->CurrentDecisionIndex]);
-	}
 	return true;
+}
+
+void AHypertubeDestinationSubsystem::ShowPlannedExit(AFGCharacterPlayer* Player)
+{
+	// Selecting an exit makes the game update the next junction again.
+	if (bSelectingExit || !HasAuthority() || !IsValid(Player))
+	{
+		return;
+	}
+
+	const FHypertubeRoutePlan* Route = ActiveRoutes.Find(Player);
+	if (Route == nullptr || Route->TopologyRevision != TopologyRevision || !Route->Decisions.IsValidIndex(Route->CurrentDecisionIndex))
+	{
+		return;
+	}
+
+	const FHypertubeRouteDecision Decision = Route->Decisions[Route->CurrentDecisionIndex];
+	const FFGPipeHyperConnectionHistoryEntry Selected = Player->GetPendingHyperJunctionOutputConnection();
+	const bool bAlreadySelected = Selected.ConnectionEnteredThrough == Decision.IncomingConnection && Selected.PickedOutputConnection == Decision.OutgoingConnection;
+	const UFGCharacterMovementComponent* MovementComponent = Cast<UFGCharacterMovementComponent>(Player->GetCharacterMovement());
+	if (bAlreadySelected || !IsValid(MovementComponent) || !IsValid(Decision.IncomingConnection.Get()) || !IsValid(Decision.OutgoingConnection.Get()))
+	{
+		return;
+	}
+
+	// The game ignores a selection for any other junction.
+	if (MovementComponent->GetPendingHyperJunction().mConnectionEnteredThrough == Decision.IncomingConnection)
+	{
+		TGuardValue<bool> Guard(bSelectingExit, true);
+		Player->Server_UpdateHyperJunctionOutputConnection(Decision.IncomingConnection.Get(), Decision.OutgoingConnection.Get());
+	}
 }
 
 const FHypertubeRoutePlan* AHypertubeDestinationSubsystem::GetActiveRoute(AFGCharacterPlayer* Player) const

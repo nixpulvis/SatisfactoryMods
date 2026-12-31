@@ -54,6 +54,8 @@ public:
 	bool SelectDestinationById(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, const FGuid& DestinationId);
 	bool PrepareJunctionRoute(AFGCharacterPlayer* Player, AFGBuildablePipeHyperJunction* Junction, UFGPipeConnectionComponentBase* IncomingConnection, UFGPipeConnectionComponentBase*& OutgoingConnection);
 	bool TryRouteJunctionExit(AFGCharacterPlayer* Player, AFGBuildablePipeHyperJunction* Junction, UFGPipeConnectionComponentBase* VanillaExit, UFGPipeConnectionComponentBase*& OutExit);
+	/** Selects the planned exit at the next junction, so that the junction shows it. Does not change the route. */
+	void ShowPlannedExit(AFGCharacterPlayer* Player);
 	const FHypertubeRoutePlan* GetActiveRoute(AFGCharacterPlayer* Player) const;
 	void ClearActiveRoute(AFGCharacterPlayer* Player);
 
@@ -83,4 +85,5 @@ private:
 
 	TMap<TWeakObjectPtr<AFGCharacterPlayer>, FHypertubeRoutePlan> ActiveRoutes;
 	int32 TopologyRevision = 0;
+	bool bSelectingExit = false;
 };
