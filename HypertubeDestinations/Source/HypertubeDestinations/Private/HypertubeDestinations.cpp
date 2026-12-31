@@ -8,6 +8,8 @@
 #include "FGCharacterMovementComponent.h"
 #include "FGCharacterPlayer.h"
 #include "FGPipeConnectionComponent.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HypertubeDestinationCloseKeys.h"
 #include "HypertubeDestinationSubsystem.h"
 #include "Patching/NativeHookManager.h"
 #include "UObject/UnrealType.h"
@@ -72,6 +74,13 @@ bool ForceJunctionTravelRoute(AFGBuildablePipeHyperJunction* Junction, UFGPipeCo
 void FHypertubeDestinationsModule::StartupModule()
 {
 #if !WITH_EDITOR
+	// A dedicated server has no UI.
+	if (FSlateApplication::IsInitialized())
+	{
+		CloseKeys = MakeShared<FHypertubeDestinationCloseKeys>();
+		FSlateApplication::Get().RegisterInputPreProcessor(CloseKeys);
+	}
+
 	auto junctionCDO = GetMutableDefault<AFGBuildablePipeHyperJunction>();
 	SUBSCRIBE_METHOD_VIRTUAL(AFGBuildablePipeHyperJunction::OnPipeEnterReal, junctionCDO, [](auto& scope, AFGBuildablePipeHyperJunction* hookSelf, AFGCharacterPlayer* player, UFGPipeConnectionComponentBase* incomingConnection, FFGDynamicStruct& outPipeData, const FFGDynamicStruct& predictionPipeData) {
 		AFGBuildablePipeHyperJunction* junction = nullptr;
@@ -214,6 +223,11 @@ void FHypertubeDestinationsModule::StartupModule()
 
 void FHypertubeDestinationsModule::ShutdownModule()
 {
+	if (CloseKeys.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(CloseKeys);
+	}
+	CloseKeys.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

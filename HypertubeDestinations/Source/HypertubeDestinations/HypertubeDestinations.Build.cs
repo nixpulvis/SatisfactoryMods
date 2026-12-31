@@ -36,7 +36,7 @@ public class HypertubeDestinations : ModuleRules
 			"CinematicCamera",
 			"Foliage",
 			//"Niagara",
-			//"EnhancedInput",
+			"EnhancedInput",
 			//"GameplayCameras",
 			//"TemplateSequence",
 			"NetCore",
