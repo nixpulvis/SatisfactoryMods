@@ -50,6 +50,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hypertube Destinations")
 	bool GetDestinationForEntrance(AFGPipeHyperStart* Entrance, FHypertubeDestinationRecord& OutDestination) const;
 
+	/** Where the player's next ride from this entrance goes. Invalid without a selection. Server only. */
+	FGuid GetSelectedDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source) const;
+
 	bool SelectDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, AFGPipeHyperStart* Destination);
 	bool SelectDestinationById(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, const FGuid& DestinationId);
 	bool PrepareJunctionRoute(AFGCharacterPlayer* Player, AFGBuildablePipeHyperJunction* Junction, UFGPipeConnectionComponentBase* IncomingConnection, UFGPipeConnectionComponentBase*& OutgoingConnection);

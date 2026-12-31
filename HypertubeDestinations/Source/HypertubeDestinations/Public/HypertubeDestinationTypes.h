@@ -35,6 +35,10 @@ struct HYPERTUBEDESTINATIONS_API FHypertubeDestinationOption
 
 	UPROPERTY(BlueprintReadWrite, Category = "Hypertube Destinations")
 	FString DisplayName;
+
+	/** The player's next ride from this entrance goes here. */
+	UPROPERTY(BlueprintReadWrite, Category = "Hypertube Destinations")
+	bool bIsSelected = false;
 };
 
 USTRUCT(BlueprintType)

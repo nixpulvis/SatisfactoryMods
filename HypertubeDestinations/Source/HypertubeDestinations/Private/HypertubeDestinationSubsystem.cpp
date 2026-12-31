@@ -198,12 +198,14 @@ TArray<FHypertubeDestinationRecord> AHypertubeDestinationSubsystem::GetReachable
 
 TArray<FHypertubeDestinationOption> AHypertubeDestinationSubsystem::GetReachableDestinationOptions(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source) const
 {
+	const FGuid SelectedId = GetSelectedDestination(Player, Source);
 	TArray<FHypertubeDestinationOption> Result;
 	for (const FHypertubeDestinationRecord& Record : GetReachableDestinations(Player, Source))
 	{
 		FHypertubeDestinationOption& Option = Result.AddDefaulted_GetRef();
 		Option.DestinationId = Record.DestinationId;
 		Option.DisplayName = Record.DisplayName;
+		Option.bIsSelected = Record.DestinationId == SelectedId;
 	}
 	return Result;
 }
@@ -216,6 +218,17 @@ bool AHypertubeDestinationSubsystem::GetDestinationForEntrance(AFGPipeHyperStart
 		return true;
 	}
 	return false;
+}
+
+FGuid AHypertubeDestinationSubsystem::GetSelectedDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source) const
+{
+	const FHypertubeDestinationRecord* SourceRecord = FindDestination(Source);
+	const FHypertubeRoutePlan* Route = ActiveRoutes.Find(Player);
+	if (SourceRecord == nullptr || Route == nullptr || Route->SourceId != SourceRecord->DestinationId || Route->TopologyRevision != TopologyRevision)
+	{
+		return {};
+	}
+	return Route->DestinationId;
 }
 
 bool AHypertubeDestinationSubsystem::SelectDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, AFGPipeHyperStart* Destination)

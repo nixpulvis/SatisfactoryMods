@@ -61,6 +61,12 @@ void UHypertubeDestinationRCO::Server_RequestDestinationOptions_Implementation(A
 		{
 			SourceDisplayName = SourceRecord.DisplayName;
 		}
+
+		// The window shows a route from this entrance. It cancels any other route.
+		if (!Subsystem->GetSelectedDestination(Player, Source).IsValid())
+		{
+			Subsystem->ClearActiveRoute(Player);
+		}
 		Client_ReceiveDestinationOptions(SourceDisplayName, Subsystem->GetReachableDestinationOptions(Player, Source));
 	}
 }
