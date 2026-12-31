@@ -11,9 +11,6 @@
 
 namespace
 {
-	constexpr int32 HypertubeDestinationMaxNameLength = 64;
-	const TCHAR* HypertubeDestinationDefaultName = TEXT("Unnamed Hypertube Entrance");
-
 	bool PrimeVanillaJunctionSelection(AFGCharacterPlayer* Player, const FHypertubeRouteDecision& Decision)
 	{
 		if (!IsValid(Player) || !IsValid(Decision.IncomingConnection.Get()) || !IsValid(Decision.OutgoingConnection.Get()))

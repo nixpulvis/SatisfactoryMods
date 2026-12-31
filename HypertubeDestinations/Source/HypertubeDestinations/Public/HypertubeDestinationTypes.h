@@ -7,6 +7,9 @@ class AFGBuildablePipeHyperJunction;
 class AFGPipeHyperStart;
 class UFGPipeConnectionComponentBase;
 
+inline constexpr int32 HypertubeDestinationMaxNameLength = 64;
+inline constexpr const TCHAR* HypertubeDestinationDefaultName = TEXT("Unnamed Hypertube Entrance");
+
 USTRUCT(BlueprintType)
 struct HYPERTUBEDESTINATIONS_API FHypertubeDestinationRecord
 {

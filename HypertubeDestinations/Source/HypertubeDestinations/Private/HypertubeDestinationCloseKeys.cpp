@@ -9,6 +9,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayTagContainer.h"
+#include "HypertubeEntranceNameField.h"
 #include "InputAction.h"
 #include "UI/FGGameUI.h"
 #include "UI/FGInteractWidget.h"
@@ -41,6 +42,12 @@ bool FHypertubeDestinationCloseKeys::HandleKeyDownEvent(FSlateApplication& Slate
 		{
 			return false;
 		}
+	}
+
+	// Closing the window must not save a half-typed name.
+	if (UHypertubeEntranceNameField* NameField = Cast<UHypertubeEntranceNameField>(Window->GetWidgetFromName(TEXT("EntranceName"))))
+	{
+		NameField->CancelEditing();
 	}
 
 	ClosingKey = Key;

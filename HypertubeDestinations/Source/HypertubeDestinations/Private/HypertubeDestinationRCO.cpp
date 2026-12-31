@@ -5,11 +5,6 @@
 #include "HypertubeDestinationSubsystem.h"
 #include "Net/UnrealNetwork.h"
 
-namespace
-{
-constexpr int32 HypertubeRcoMaxDestinationNameLength = 64;
-}
-
 UHypertubeDestinationRCO::UHypertubeDestinationRCO() = default;
 
 void UHypertubeDestinationRCO::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -31,7 +26,7 @@ void UHypertubeDestinationRCO::Server_SetDestinationName_Implementation(AFGPipeH
 bool UHypertubeDestinationRCO::Server_SetDestinationName_Validate(AFGPipeHyperStart* Entrance, const FString& NewName)
 {
 	const FString TrimmedName = NewName.TrimStartAndEnd();
-	return IsValid(GetOwnerPlayerCharacter()) && IsValid(Entrance) && !TrimmedName.IsEmpty() && TrimmedName.Len() <= HypertubeRcoMaxDestinationNameLength;
+	return IsValid(GetOwnerPlayerCharacter()) && IsValid(Entrance) && !TrimmedName.IsEmpty() && TrimmedName.Len() <= HypertubeDestinationMaxNameLength;
 }
 
 void UHypertubeDestinationRCO::Client_ReceiveDestinationNameResult_Implementation(bool Success)
