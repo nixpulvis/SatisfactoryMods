@@ -56,6 +56,12 @@ public:
 	bool TryRouteJunctionExit(AFGCharacterPlayer* Player, AFGBuildablePipeHyperJunction* Junction, UFGPipeConnectionComponentBase* VanillaExit, UFGPipeConnectionComponentBase*& OutExit);
 	/** Selects the planned exit at the next junction, so that the junction shows it. Does not change the route. */
 	void ShowPlannedExit(AFGCharacterPlayer* Player);
+	/** Plans the way back if the player enters the tube where their last trip ended. Returns true if it planned a route. */
+	bool PlanReturnTrip(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance);
+	/** Call this when the player is in the tube. */
+	void StartRide(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance);
+	/** Call this when the player comes out of the tube by themselves. Remembers the way back if the route ended here. */
+	void FinishRide(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance);
 	const FHypertubeRoutePlan* GetActiveRoute(AFGCharacterPlayer* Player) const;
 	void ClearActiveRoute(AFGCharacterPlayer* Player);
 
@@ -76,6 +82,8 @@ private:
 	UFUNCTION()
 	void OnRep_Destinations();
 
+	bool PlanRoute(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, AFGPipeHyperStart* Destination);
+
 	FHypertubeDestinationRecord* FindMutableDestination(AFGPipeHyperStart* Entrance);
 	const FHypertubeDestinationRecord* FindDestination(AFGPipeHyperStart* Entrance) const;
 	const FHypertubeDestinationRecord* FindDestination(const FGuid& DestinationId) const;
@@ -84,6 +92,14 @@ private:
 	TArray<FHypertubeDestinationRecord> Destinations;
 
 	TMap<TWeakObjectPtr<AFGCharacterPlayer>, FHypertubeRoutePlan> ActiveRoutes;
+
+	struct FReturnTrip
+	{
+		FGuid SourceId;
+		FGuid DestinationId;
+	};
+	TMap<TWeakObjectPtr<AFGCharacterPlayer>, FReturnTrip> ReturnTrips;
+
 	int32 TopologyRevision = 0;
 	bool bSelectingExit = false;
 };

@@ -69,6 +69,9 @@ struct HYPERTUBEDESTINATIONS_API FHypertubeRoutePlan
 	UPROPERTY(BlueprintReadOnly, Category = "Hypertube Destinations")
 	int32 TopologyRevision = 0;
 
+	/** The player entered the tube at the source of this route. */
+	bool bStarted = false;
+
 	TWeakObjectPtr<AFGBuildablePipeHyperJunction> LastRoutedJunction;
 	TWeakObjectPtr<UFGPipeConnectionComponentBase> LastRoutedExit;
 

@@ -213,6 +213,17 @@ bool AHypertubeDestinationSubsystem::GetDestinationForEntrance(AFGPipeHyperStart
 
 bool AHypertubeDestinationSubsystem::SelectDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, AFGPipeHyperStart* Destination)
 {
+	if (!PlanRoute(Player, Source, Destination))
+	{
+		return false;
+	}
+
+	ReturnTrips.Remove(Player);
+	return true;
+}
+
+bool AHypertubeDestinationSubsystem::PlanRoute(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, AFGPipeHyperStart* Destination)
+{
 	if (!HasAuthority() || !IsValid(Player))
 	{
 		return false;
@@ -365,6 +376,42 @@ void AHypertubeDestinationSubsystem::ShowPlannedExit(AFGCharacterPlayer* Player)
 		TGuardValue<bool> Guard(bSelectingExit, true);
 		Player->Server_UpdateHyperJunctionOutputConnection(Decision.IncomingConnection.Get(), Decision.OutgoingConnection.Get());
 	}
+}
+
+bool AHypertubeDestinationSubsystem::PlanReturnTrip(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance)
+{
+	const FReturnTrip* Trip = ReturnTrips.Find(Player);
+	const FHypertubeDestinationRecord* EntranceRecord = FindDestination(Entrance);
+	if (Trip == nullptr || EntranceRecord == nullptr || Trip->SourceId != EntranceRecord->DestinationId || ActiveRoutes.Contains(Player))
+	{
+		return false;
+	}
+
+	const FHypertubeDestinationRecord* DestinationRecord = FindDestination(Trip->DestinationId);
+	return DestinationRecord != nullptr && PlanRoute(Player, Entrance, DestinationRecord->Entrance.Get());
+}
+
+void AHypertubeDestinationSubsystem::StartRide(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance)
+{
+	ReturnTrips.Remove(Player);
+
+	if (FHypertubeRoutePlan* Route = ActiveRoutes.Find(Player))
+	{
+		const FHypertubeDestinationRecord* EntranceRecord = FindDestination(Entrance);
+		Route->bStarted = EntranceRecord != nullptr && Route->SourceId == EntranceRecord->DestinationId;
+	}
+}
+
+void AHypertubeDestinationSubsystem::FinishRide(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance)
+{
+	const FHypertubeRoutePlan* Route = ActiveRoutes.Find(Player);
+	const FHypertubeDestinationRecord* EntranceRecord = FindDestination(Entrance);
+	if (Route == nullptr || EntranceRecord == nullptr || !Route->bStarted || Route->CurrentDecisionIndex != Route->Decisions.Num() || Route->DestinationId != EntranceRecord->DestinationId)
+	{
+		return;
+	}
+
+	ReturnTrips.Add(Player, {Route->DestinationId, Route->SourceId});
 }
 
 const FHypertubeRoutePlan* AHypertubeDestinationSubsystem::GetActiveRoute(AFGCharacterPlayer* Player) const

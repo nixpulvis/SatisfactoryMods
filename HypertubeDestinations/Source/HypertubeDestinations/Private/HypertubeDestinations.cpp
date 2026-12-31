@@ -194,11 +194,39 @@ void FHypertubeDestinationsModule::StartupModule()
 		}
 	});
 
+	SUBSCRIBE_METHOD(UFGCharacterMovementComponent::EnterPipeHyper, [](auto& scope, UFGCharacterMovementComponent* movementComponent, AFGPipeHyperStart* entrance) {
+		AFGCharacterPlayer* player = Cast<AFGCharacterPlayer>(movementComponent->GetOwner());
+		AHypertubeDestinationSubsystem* subsystem = nullptr;
+		if (IsValid(player) && player->HasAuthority() && IsValid(entrance))
+		{
+			subsystem = AHypertubeDestinationSubsystem::Get(player);
+		}
+
+		// Plan first, because the entrance can be directly on a junction.
+		const bool plannedReturn = subsystem != nullptr && subsystem->PlanReturnTrip(player, entrance);
+		const bool entered = scope(movementComponent, entrance);
+		if (entered && subsystem != nullptr)
+		{
+			subsystem->StartRide(player, entrance);
+		}
+		else if (plannedReturn)
+		{
+			// For example, the game does not let a player in again right after they come out.
+			subsystem->ClearActiveRoute(player);
+		}
+	});
+
 	SUBSCRIBE_METHOD(UFGCharacterMovementComponent::PipeHyperForceExit, [](auto& scope, UFGCharacterMovementComponent* movementComponent, const bool ragdollCharacter) {
 		if (AFGCharacterPlayer* player = Cast<AFGCharacterPlayer>(movementComponent->GetOwner()); IsValid(player) && player->HasAuthority())
 		{
 			if (AHypertubeDestinationSubsystem* subsystem = AHypertubeDestinationSubsystem::Get(player))
 			{
+				// The game sets ragdollCharacter for all exits except a normal one at an open end or an entrance.
+				const UFGPipeConnectionComponentBase* exit = movementComponent->GetPipeHyperDataRef().mConnectionToEjectThrough;
+				if (!ragdollCharacter && IsValid(exit) && IsValid(exit->GetConnection()))
+				{
+					subsystem->FinishRide(player, Cast<AFGPipeHyperStart>(exit->GetConnection()->GetOwner()));
+				}
 				subsystem->ClearActiveRoute(player);
 			}
 			PendingJunctionTransits.Remove(player);
