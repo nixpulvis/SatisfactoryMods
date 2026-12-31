@@ -1,6 +1,7 @@
 #include "HypertubeRoutePlanner.h"
 
 #include "Algo/Reverse.h"
+#include "Buildables/FGBuildablePipeHyper.h"
 #include "Buildables/FGBuildablePipeHyperJunction.h"
 #include "Buildables/FGPipeHyperStart.h"
 #include "FGPipeConnectionComponent.h"
@@ -13,7 +14,20 @@ struct FSearchNode
 	TObjectPtr<UFGPipeConnectionComponentBase> EnteredConnection = nullptr;
 	int32 ParentIndex = INDEX_NONE;
 	FHypertubeRouteDecision Decision;
+	/** Total length of the route up to this node, in centimeters. */
+	float Cost = 0.0f;
 };
+
+/** Returns the length of the path through one part of the network, in centimeters. */
+float GetTravelLength(const AActor* PipeActor, const UFGPipeConnectionComponentBase* Entry, const UFGPipeConnectionComponentBase* Exit)
+{
+	if (const AFGBuildablePipeHyper* Pipe = Cast<AFGBuildablePipeHyper>(PipeActor))
+	{
+		return Pipe->GetLength();
+	}
+	// Junctions, boosters, and wall parts are short. The straight distance between their ends is sufficient.
+	return FVector::Dist(Entry->GetConnectorLocation(), Exit->GetConnectorLocation());
+}
 
 bool IsDestinationConnection(const UFGPipeConnectionComponentBase* Connection, const AFGPipeHyperStart* Destination)
 {
@@ -40,19 +54,39 @@ bool UHypertubeRoutePlanner::FindRoute(AFGCharacterPlayer* Player, AFGPipeHyperS
 	SearchNodes.Reserve(64);
 	SearchNodes.Add({FirstConnection, INDEX_NONE, {}});
 
+	// This is the Dijkstra algorithm. The heap gives the node with the lowest cost first.
+	TArray<int32> OpenNodes;
+	auto HasLowerCost = [&SearchNodes](int32 Left, int32 Right)
+	{
+		return SearchNodes[Left].Cost < SearchNodes[Right].Cost;
+	};
+	OpenNodes.HeapPush(0, HasLowerCost);
+
 	TSet<TObjectPtr<UFGPipeConnectionComponentBase>> Visited;
-	Visited.Add(FirstConnection);
 
 	int32 FoundNodeIndex = INDEX_NONE;
-	for (int32 QueueIndex = 0; QueueIndex < SearchNodes.Num() && FoundNodeIndex == INDEX_NONE; ++QueueIndex)
+	while (OpenNodes.Num() > 0)
 	{
-		const FSearchNode& CurrentNode = SearchNodes[QueueIndex];
-		UFGPipeConnectionComponentBase* EnteredConnection = CurrentNode.EnteredConnection;
-		AActor* PipeActor = nullptr;
-		if (IsValid(EnteredConnection))
+		int32 NodeIndex = INDEX_NONE;
+		OpenNodes.HeapPop(NodeIndex, HasLowerCost);
+
+		// Copy these values. When the code adds a node, the array can move in memory.
+		UFGPipeConnectionComponentBase* EnteredConnection = SearchNodes[NodeIndex].EnteredConnection;
+		const float CurrentCost = SearchNodes[NodeIndex].Cost;
+
+		if (NodeIndex != 0 && IsDestinationConnection(EnteredConnection, Destination))
 		{
-			PipeActor = EnteredConnection->GetOwner();
+			FoundNodeIndex = NodeIndex;
+			break;
 		}
+
+		if (!IsValid(EnteredConnection) || Visited.Contains(EnteredConnection))
+		{
+			continue;
+		}
+		Visited.Add(EnteredConnection);
+
+		AActor* PipeActor = EnteredConnection->GetOwner();
 		IFGPipeHyperInterface* HyperInterface = Cast<IFGPipeHyperInterface>(PipeActor);
 		if (HyperInterface == nullptr)
 		{
@@ -60,43 +94,28 @@ bool UHypertubeRoutePlanner::FindRoute(AFGCharacterPlayer* Player, AFGPipeHyperS
 		}
 
 		const TArray<TPair<UFGPipeConnectionComponentBase*, float>> PossibleConnections = HyperInterface->GetPossibleConnectionsToTransitionThrough(Player, EnteredConnection);
-
 		for (const TPair<UFGPipeConnectionComponentBase*, float>& PossibleConnection : PossibleConnections)
 		{
 			UFGPipeConnectionComponentBase* OutgoingConnection = PossibleConnection.Key;
-			if (!IsValid(OutgoingConnection))
+			UFGPipeConnectionComponentBase* NextEnteredConnection = nullptr;
+			if (IsValid(OutgoingConnection))
 			{
-				continue;
+				NextEnteredConnection = OutgoingConnection->GetConnection();
 			}
-
-			UFGPipeConnectionComponentBase* NextEnteredConnection = OutgoingConnection->GetConnection();
-			if (IsDestinationConnection(NextEnteredConnection, Destination))
-			{
-				FSearchNode DestinationNode;
-				DestinationNode.EnteredConnection = NextEnteredConnection;
-				DestinationNode.ParentIndex = QueueIndex;
-				if (AFGBuildablePipeHyperJunction* Junction = Cast<AFGBuildablePipeHyperJunction>(PipeActor))
-				{
-					DestinationNode.Decision = {Junction, EnteredConnection, OutgoingConnection};
-				}
-				FoundNodeIndex = SearchNodes.Add(MoveTemp(DestinationNode));
-				break;
-			}
-
 			if (!IsValid(NextEnteredConnection) || Visited.Contains(NextEnteredConnection))
 			{
 				continue;
 			}
 
-			Visited.Add(NextEnteredConnection);
 			FSearchNode NextNode;
 			NextNode.EnteredConnection = NextEnteredConnection;
-			NextNode.ParentIndex = QueueIndex;
+			NextNode.ParentIndex = NodeIndex;
+			NextNode.Cost = CurrentCost + GetTravelLength(PipeActor, EnteredConnection, OutgoingConnection);
 			if (AFGBuildablePipeHyperJunction* Junction = Cast<AFGBuildablePipeHyperJunction>(PipeActor))
 			{
 				NextNode.Decision = {Junction, EnteredConnection, OutgoingConnection};
 			}
-			SearchNodes.Add(MoveTemp(NextNode));
+			OpenNodes.HeapPush(SearchNodes.Add(MoveTemp(NextNode)), HasLowerCost);
 		}
 	}
 
