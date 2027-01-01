@@ -56,11 +56,11 @@ public:
 	bool TryRouteJunctionExit(AFGCharacterPlayer* Player, AFGBuildablePipeHyperJunction* Junction, UFGPipeConnectionComponentBase* VanillaExit, UFGPipeConnectionComponentBase*& OutExit);
 	/** Selects the planned exit at the next junction, so that the junction shows it. Does not change the route. */
 	void ShowPlannedExit(AFGCharacterPlayer* Player);
-	/** Plans the way back if the player enters the tube where their last trip ended. Returns true if it planned a route. */
-	bool PlanReturnTrip(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance);
+	/** Plans a route to the other end of the player's last trip if they enter the tube at one of its ends. Returns true if it planned a route. */
+	bool PlanRepeatTrip(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance);
 	/** Call this when the player is in the tube. */
 	void StartRide(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance);
-	/** Call this when the player comes out of the tube by themselves. Remembers the way back if the route ended here. */
+	/** Call this when the player comes out of the tube by themselves. Remembers the trip if the route ended here. */
 	void FinishRide(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance);
 	const FHypertubeRoutePlan* GetActiveRoute(AFGCharacterPlayer* Player) const;
 	void ClearActiveRoute(AFGCharacterPlayer* Player);
@@ -83,6 +83,8 @@ private:
 	void OnRep_Destinations();
 
 	bool PlanRoute(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, AFGPipeHyperStart* Destination);
+	/** Invalid if the last trip did not start or end at this entrance. */
+	FGuid GetOtherEndOfLastTrip(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance) const;
 
 	FHypertubeDestinationRecord* FindMutableDestination(AFGPipeHyperStart* Entrance);
 	const FHypertubeDestinationRecord* FindDestination(AFGPipeHyperStart* Entrance) const;
@@ -93,12 +95,12 @@ private:
 
 	TMap<TWeakObjectPtr<AFGCharacterPlayer>, FHypertubeRoutePlan> ActiveRoutes;
 
-	struct FReturnTrip
+	struct FTrip
 	{
 		FGuid SourceId;
 		FGuid DestinationId;
 	};
-	TMap<TWeakObjectPtr<AFGCharacterPlayer>, FReturnTrip> ReturnTrips;
+	TMap<TWeakObjectPtr<AFGCharacterPlayer>, FTrip> LastTrips;
 
 	int32 TopologyRevision = 0;
 	bool bSelectingExit = false;

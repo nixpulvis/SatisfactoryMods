@@ -218,7 +218,7 @@ bool AHypertubeDestinationSubsystem::SelectDestination(AFGCharacterPlayer* Playe
 		return false;
 	}
 
-	ReturnTrips.Remove(Player);
+	LastTrips.Remove(Player);
 	return true;
 }
 
@@ -378,22 +378,36 @@ void AHypertubeDestinationSubsystem::ShowPlannedExit(AFGCharacterPlayer* Player)
 	}
 }
 
-bool AHypertubeDestinationSubsystem::PlanReturnTrip(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance)
+FGuid AHypertubeDestinationSubsystem::GetOtherEndOfLastTrip(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance) const
 {
-	const FReturnTrip* Trip = ReturnTrips.Find(Player);
+	const FTrip* Trip = LastTrips.Find(Player);
 	const FHypertubeDestinationRecord* EntranceRecord = FindDestination(Entrance);
-	if (Trip == nullptr || EntranceRecord == nullptr || Trip->SourceId != EntranceRecord->DestinationId || ActiveRoutes.Contains(Player))
+	if (Trip == nullptr || EntranceRecord == nullptr)
+	{
+		return {};
+	}
+
+	if (Trip->SourceId == EntranceRecord->DestinationId)
+	{
+		return Trip->DestinationId;
+	}
+	return Trip->DestinationId == EntranceRecord->DestinationId ? Trip->SourceId : FGuid();
+}
+
+bool AHypertubeDestinationSubsystem::PlanRepeatTrip(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance)
+{
+	if (ActiveRoutes.Contains(Player))
 	{
 		return false;
 	}
 
-	const FHypertubeDestinationRecord* DestinationRecord = FindDestination(Trip->DestinationId);
+	const FHypertubeDestinationRecord* DestinationRecord = FindDestination(GetOtherEndOfLastTrip(Player, Entrance));
 	return DestinationRecord != nullptr && PlanRoute(Player, Entrance, DestinationRecord->Entrance.Get());
 }
 
 void AHypertubeDestinationSubsystem::StartRide(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance)
 {
-	ReturnTrips.Remove(Player);
+	LastTrips.Remove(Player);
 
 	if (FHypertubeRoutePlan* Route = ActiveRoutes.Find(Player))
 	{
@@ -411,7 +425,7 @@ void AHypertubeDestinationSubsystem::FinishRide(AFGCharacterPlayer* Player, AFGP
 		return;
 	}
 
-	ReturnTrips.Add(Player, {Route->DestinationId, Route->SourceId});
+	LastTrips.Add(Player, {Route->SourceId, Route->DestinationId});
 }
 
 const FHypertubeRoutePlan* AHypertubeDestinationSubsystem::GetActiveRoute(AFGCharacterPlayer* Player) const
