@@ -41,6 +41,24 @@ struct HYPERTUBEDESTINATIONS_API FHypertubeDestinationOption
 	bool bIsSelected = false;
 };
 
+/** The player's next ride from the source goes to the destination. */
+USTRUCT()
+struct HYPERTUBEDESTINATIONS_API FHypertubeSelection
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid SourceId;
+
+	UPROPERTY()
+	FGuid DestinationId;
+
+	bool operator==(const FHypertubeSelection& Other) const
+	{
+		return SourceId == Other.SourceId && DestinationId == Other.DestinationId;
+	}
+};
+
 USTRUCT(BlueprintType)
 struct HYPERTUBEDESTINATIONS_API FHypertubeRouteDecision
 {

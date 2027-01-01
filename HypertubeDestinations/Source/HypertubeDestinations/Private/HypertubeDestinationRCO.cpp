@@ -11,6 +11,7 @@ void UHypertubeDestinationRCO::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UHypertubeDestinationRCO, bForceNetField);
+	DOREPLIFETIME(UHypertubeDestinationRCO, Selections);
 }
 
 void UHypertubeDestinationRCO::Server_SetDestinationName_Implementation(AFGPipeHyperStart* Entrance, const FString& NewName)
@@ -109,4 +110,25 @@ void UHypertubeDestinationRCO::Server_CancelRoute_Implementation()
 bool UHypertubeDestinationRCO::Server_CancelRoute_Validate()
 {
 	return IsValid(GetOwnerPlayerCharacter());
+}
+
+void UHypertubeDestinationRCO::SetSelections(const TArray<FHypertubeSelection>& NewSelections)
+{
+	Selections = NewSelections;
+}
+
+FString UHypertubeDestinationRCO::GetSelectedDestinationName(const AFGPipeHyperStart* Entrance) const
+{
+	const AHypertubeDestinationSubsystem* Subsystem = Selections.IsEmpty() ? nullptr : AHypertubeDestinationSubsystem::Get(this);
+	if (Subsystem == nullptr)
+	{
+		return FString();
+	}
+
+	const TArray<FHypertubeDestinationRecord> Destinations = Subsystem->GetAvailableDestinations();
+	const FHypertubeDestinationRecord* Source = Destinations.FindByPredicate([Entrance](const FHypertubeDestinationRecord& Record) { return Record.Entrance == Entrance; });
+	const FHypertubeSelection* Selection = Source != nullptr ? Selections.FindByPredicate([Source](const FHypertubeSelection& Other) { return Other.SourceId == Source->DestinationId; }) : nullptr;
+	const FHypertubeDestinationRecord* Destination =
+		Selection != nullptr ? Destinations.FindByPredicate([Selection](const FHypertubeDestinationRecord& Record) { return Record.DestinationId == Selection->DestinationId; }) : nullptr;
+	return Destination != nullptr ? Destination->DisplayName : FString();
 }
