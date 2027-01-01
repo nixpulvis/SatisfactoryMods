@@ -295,6 +295,9 @@ bool AHypertubeDestinationSubsystem::PrepareJunctionRoute(AFGCharacterPlayer* Pl
 		return false;
 	}
 
+	// A tube can go back into the same junction. Forget the last exit, or the exit hook uses it again.
+	Route->LastRoutedJunction = nullptr;
+	Route->LastRoutedExit = nullptr;
 	OutgoingConnection = Decision.OutgoingConnection.Get();
 	return true;
 }
