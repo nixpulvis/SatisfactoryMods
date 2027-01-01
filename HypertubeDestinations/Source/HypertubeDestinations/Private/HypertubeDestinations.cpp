@@ -202,14 +202,18 @@ void FHypertubeDestinationsModule::StartupModule()
 			subsystem = AHypertubeDestinationSubsystem::Get(player);
 		}
 
+		if (subsystem == nullptr || movementComponent->IsInHyperPipe())
+		{
+			return;
+		}
+
 		// Plan first, because the entrance can be directly on a junction.
-		const bool plannedRepeat = subsystem != nullptr && subsystem->PlanRepeatTrip(player, entrance);
-		const bool entered = scope(movementComponent, entrance);
-		if (entered && subsystem != nullptr)
+		subsystem->PlanRide(player, entrance);
+		if (scope(movementComponent, entrance))
 		{
 			subsystem->StartRide(player, entrance);
 		}
-		else if (plannedRepeat)
+		else
 		{
 			// For example, the game does not let a player in again right after they come out.
 			subsystem->ClearActiveRoute(player);

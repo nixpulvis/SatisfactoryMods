@@ -66,6 +66,12 @@ void UHypertubeDestinationRCO::Server_RequestDestinationOptions_Implementation(A
 		{
 			SourceDisplayName = SourceRecord.DisplayName;
 		}
+
+		// The window is about this entrance. It cancels a selection at another one in the same network.
+		if (!Subsystem->GetSelectedDestination(Player, Source).IsValid())
+		{
+			Subsystem->ClearSelection(Player, Source);
+		}
 		Client_ReceiveDestinationOptions(SourceDisplayName, Subsystem->GetReachableDestinationOptions(Player, Source));
 	}
 }
