@@ -193,11 +193,53 @@ void FHypertubeDestinationsModule::StartupModule()
 		scope(player, connectionEnteredThrough);
 	});
 
+	SUBSCRIBE_METHOD_AFTER(UFGCharacterMovementComponent::UpdatePendingJunctionInfo, [](UFGCharacterMovementComponent* movementComponent) {
+		if (AFGCharacterPlayer* player = Cast<AFGCharacterPlayer>(movementComponent->GetOwner()); IsValid(player) && player->HasAuthority())
+		{
+			if (AHypertubeDestinationSubsystem* subsystem = AHypertubeDestinationSubsystem::Get(player))
+			{
+				subsystem->ShowPlannedExit(player);
+			}
+		}
+	});
+
+	SUBSCRIBE_METHOD(UFGCharacterMovementComponent::EnterPipeHyper, [](auto& scope, UFGCharacterMovementComponent* movementComponent, AFGPipeHyperStart* entrance) {
+		AFGCharacterPlayer* player = Cast<AFGCharacterPlayer>(movementComponent->GetOwner());
+		AHypertubeDestinationSubsystem* subsystem = nullptr;
+		if (IsValid(player) && player->HasAuthority() && IsValid(entrance))
+		{
+			subsystem = AHypertubeDestinationSubsystem::Get(player);
+		}
+
+		if (subsystem == nullptr || movementComponent->IsInHyperPipe())
+		{
+			return;
+		}
+
+		// Plan first, because the entrance can be directly on a junction.
+		subsystem->PlanRide(player, entrance);
+		if (scope(movementComponent, entrance))
+		{
+			subsystem->StartRide(player, entrance);
+		}
+		else
+		{
+			// For example, the game does not let a player in again right after they come out.
+			subsystem->ClearActiveRoute(player);
+		}
+	});
+
 	SUBSCRIBE_METHOD(UFGCharacterMovementComponent::PipeHyperForceExit, [](auto& scope, UFGCharacterMovementComponent* movementComponent, const bool ragdollCharacter) {
 		if (AFGCharacterPlayer* player = Cast<AFGCharacterPlayer>(movementComponent->GetOwner()); IsValid(player) && player->HasAuthority())
 		{
 			if (AHypertubeDestinationSubsystem* subsystem = AHypertubeDestinationSubsystem::Get(player))
 			{
+				// The game sets ragdollCharacter for all exits except a normal one at an open end or an entrance.
+				const UFGPipeConnectionComponentBase* exit = movementComponent->GetPipeHyperDataRef().mConnectionToEjectThrough;
+				if (!ragdollCharacter && IsValid(exit) && IsValid(exit->GetConnection()))
+				{
+					subsystem->FinishRide(player, Cast<AFGPipeHyperStart>(exit->GetConnection()->GetOwner()));
+				}
 				subsystem->ClearActiveRoute(player);
 			}
 			PendingJunctionTransits.Remove(player);

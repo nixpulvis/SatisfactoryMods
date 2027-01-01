@@ -3,6 +3,7 @@
 #include "Buildables/FGBuildablePipeHyperJunction.h"
 #include "Buildables/FGPipeHyperStart.h"
 #include "Engine/World.h"
+#include "FGCharacterMovementComponent.h"
 #include "FGCharacterPlayer.h"
 #include "FGPipeConnectionComponent.h"
 #include "FGPlayerController.h"
@@ -14,16 +15,26 @@
 
 namespace
 {
-	bool PrimeVanillaJunctionSelection(AFGCharacterPlayer* Player, const FHypertubeRouteDecision& Decision)
+/** Returns everything that the tubes connect to this entrance, in any direction. */
+TSet<const AActor*> FindNetwork(const AFGPipeHyperStart* Entrance)
+{
+	TSet<const AActor*> Network = {Entrance};
+	TArray<const AActor*> Open = {Entrance};
+	while (Open.Num() > 0)
 	{
-		if (!IsValid(Player) || !IsValid(Decision.IncomingConnection.Get()) || !IsValid(Decision.OutgoingConnection.Get()))
+		const TInlineComponentArray<UFGPipeConnectionComponentBase*> Connections(Open.Pop());
+		for (const UFGPipeConnectionComponentBase* Connection : Connections)
 		{
-			return false;
+			const UFGPipeConnectionComponentBase* Other = Connection->GetConnection();
+			if (IsValid(Other) && IsValid(Other->GetOwner()) && !Network.Contains(Other->GetOwner()))
+			{
+				Network.Add(Other->GetOwner());
+				Open.Add(Other->GetOwner());
+			}
 		}
-
-		Player->Server_UpdateHyperJunctionOutputConnection(Decision.IncomingConnection.Get(), Decision.OutgoingConnection.Get());
-		return true;
 	}
+	return Network;
+}
 }
 
 AHypertubeDestinationSubsystem::AHypertubeDestinationSubsystem()
@@ -104,8 +115,7 @@ void AHypertubeDestinationSubsystem::MarkEntranceUnavailable(AFGPipeHyperStart* 
 		return;
 	}
 
-	++TopologyRevision;
-	ClearAllRoutes();
+	CancelTrips(Entrance);
 }
 
 bool AHypertubeDestinationSubsystem::RemoveEntrance(AFGPipeHyperStart* Entrance)
@@ -115,6 +125,7 @@ bool AHypertubeDestinationSubsystem::RemoveEntrance(AFGPipeHyperStart* Entrance)
 		return false;
 	}
 
+	CancelTrips(Entrance);
 	const int32 RemovedCount = Destinations.RemoveAll([Entrance](const FHypertubeDestinationRecord& Record)
 	{
 		return Record.Entrance == Entrance;
@@ -122,8 +133,6 @@ bool AHypertubeDestinationSubsystem::RemoveEntrance(AFGPipeHyperStart* Entrance)
 
 	if (RemovedCount > 0)
 	{
-		++TopologyRevision;
-		ClearAllRoutes();
 		ForceNetUpdate();
 		OnDestinationsChanged.Broadcast();
 	}
@@ -245,46 +254,38 @@ bool AHypertubeDestinationSubsystem::GetDestinationForEntrance(AFGPipeHyperStart
 
 FGuid AHypertubeDestinationSubsystem::GetSelectedDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source) const
 {
+	const TArray<FTrip>* PlayerTrips = Trips.Find(Player);
 	const FHypertubeDestinationRecord* SourceRecord = FindDestination(Source);
-	const FHypertubeRoutePlan* Route = ActiveRoutes.Find(Player);
-	if (SourceRecord == nullptr || Route == nullptr || Route->SourceId != SourceRecord->DestinationId || Route->TopologyRevision != TopologyRevision)
+	if (PlayerTrips == nullptr || SourceRecord == nullptr)
 	{
 		return {};
 	}
-	return Route->DestinationId;
+
+	for (const FTrip& Trip : *PlayerTrips)
+	{
+		if (Trip.SourceId == SourceRecord->DestinationId)
+		{
+			return Trip.DestinationId;
+		}
+		if (Trip.bBothWays && Trip.DestinationId == SourceRecord->DestinationId)
+		{
+			return Trip.SourceId;
+		}
+	}
+	return {};
 }
 
 bool AHypertubeDestinationSubsystem::SelectDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, AFGPipeHyperStart* Destination)
 {
-	if (!HasAuthority() || !IsValid(Player))
-	{
-		return false;
-	}
-
 	const FHypertubeDestinationRecord* SourceRecord = FindDestination(Source);
 	const FHypertubeDestinationRecord* DestinationRecord = FindDestination(Destination);
-	if (SourceRecord == nullptr || DestinationRecord == nullptr)
-	{
-		return false;
-	}
-
 	FHypertubeRoutePlan Route;
-	if (!UHypertubeRoutePlanner::FindRoute(Player, Source, Destination, Route))
+	if (!HasAuthority() || !IsValid(Player) || SourceRecord == nullptr || DestinationRecord == nullptr || !UHypertubeRoutePlanner::FindRoute(Player, Source, Destination, Route))
 	{
 		return false;
 	}
 
-	Route.SourceId = SourceRecord->DestinationId;
-	Route.DestinationId = DestinationRecord->DestinationId;
-	Route.TopologyRevision = TopologyRevision;
-	FHypertubeRoutePlan& StoredRoute = ActiveRoutes.FindOrAdd(Player);
-	StoredRoute = MoveTemp(Route);
-	SendSelections();
-
-	if (StoredRoute.Decisions.IsValidIndex(StoredRoute.CurrentDecisionIndex))
-	{
-		PrimeVanillaJunctionSelection(Player, StoredRoute.Decisions[StoredRoute.CurrentDecisionIndex]);
-	}
+	SetTrip(Player, Source, {SourceRecord->DestinationId, DestinationRecord->DestinationId});
 	return true;
 }
 
@@ -313,7 +314,7 @@ bool AHypertubeDestinationSubsystem::PrepareJunctionRoute(AFGCharacterPlayer* Pl
 		return false;
 	}
 
-	if (Route->TopologyRevision != TopologyRevision || !Route->Decisions.IsValidIndex(Route->CurrentDecisionIndex))
+	if (!Route->Decisions.IsValidIndex(Route->CurrentDecisionIndex))
 	{
 		ClearActiveRoute(Player);
 		return false;
@@ -362,7 +363,7 @@ bool AHypertubeDestinationSubsystem::TryRouteJunctionExit(AFGCharacterPlayer* Pl
 		return false;
 	}
 
-	if (Route->TopologyRevision != TopologyRevision || !Route->Decisions.IsValidIndex(Route->CurrentDecisionIndex))
+	if (!Route->Decisions.IsValidIndex(Route->CurrentDecisionIndex))
 	{
 		ClearActiveRoute(Player);
 		return false;
@@ -385,11 +386,123 @@ bool AHypertubeDestinationSubsystem::TryRouteJunctionExit(AFGCharacterPlayer* Pl
 	Route->LastRoutedJunction = Junction;
 	Route->LastRoutedExit = OutExit;
 	++Route->CurrentDecisionIndex;
-	if (Route->Decisions.IsValidIndex(Route->CurrentDecisionIndex))
-	{
-		PrimeVanillaJunctionSelection(Player, Route->Decisions[Route->CurrentDecisionIndex]);
-	}
 	return true;
+}
+
+void AHypertubeDestinationSubsystem::ShowPlannedExit(AFGCharacterPlayer* Player)
+{
+	// Selecting an exit makes the game update the next junction again.
+	if (bSelectingExit || !HasAuthority() || !IsValid(Player))
+	{
+		return;
+	}
+
+	const FHypertubeRoutePlan* Route = ActiveRoutes.Find(Player);
+	if (Route == nullptr || !Route->Decisions.IsValidIndex(Route->CurrentDecisionIndex))
+	{
+		return;
+	}
+
+	const FHypertubeRouteDecision Decision = Route->Decisions[Route->CurrentDecisionIndex];
+	const UFGCharacterMovementComponent* MovementComponent = Cast<UFGCharacterMovementComponent>(Player->GetCharacterMovement());
+	// Check this first, because the planned junction can be gone. The game also ignores a selection for any other junction.
+	if (!IsValid(MovementComponent) || MovementComponent->GetPendingHyperJunction().mConnectionEnteredThrough != Decision.IncomingConnection)
+	{
+		return;
+	}
+
+	const FFGPipeHyperConnectionHistoryEntry Selected = Player->GetPendingHyperJunctionOutputConnection();
+	const bool bAlreadySelected = Selected.ConnectionEnteredThrough == Decision.IncomingConnection && Selected.PickedOutputConnection == Decision.OutgoingConnection;
+	if (!bAlreadySelected && IsValid(Decision.IncomingConnection.Get()) && IsValid(Decision.OutgoingConnection.Get()))
+	{
+		TGuardValue<bool> Guard(bSelectingExit, true);
+		Player->Server_UpdateHyperJunctionOutputConnection(Decision.IncomingConnection.Get(), Decision.OutgoingConnection.Get());
+	}
+}
+
+void AHypertubeDestinationSubsystem::SetTrip(AFGCharacterPlayer* Player, const AFGPipeHyperStart* Entrance, const FTrip& Trip)
+{
+	RemoveTrips(Player, Entrance);
+	Trips.FindOrAdd(Player).Insert(Trip, 0);
+	SendSelections();
+}
+
+void AHypertubeDestinationSubsystem::RemoveTrips(AFGCharacterPlayer* Player, const AFGPipeHyperStart* Entrance, bool bOnlySelected)
+{
+	TArray<FTrip>* PlayerTrips = Trips.Find(Player);
+	if (PlayerTrips == nullptr || PlayerTrips->IsEmpty())
+	{
+		return;
+	}
+
+	const TSet<const AActor*> Network = FindNetwork(Entrance);
+	auto IsInNetwork = [this, &Network](const FGuid& Id)
+	{
+		const FHypertubeDestinationRecord* Record = FindDestination(Id);
+		return Record != nullptr && Network.Contains(Record->Entrance.Get());
+	};
+	PlayerTrips->RemoveAll([&IsInNetwork, bOnlySelected](const FTrip& Trip)
+	{
+		return !(bOnlySelected && Trip.bBothWays) && (IsInNetwork(Trip.SourceId) || IsInNetwork(Trip.DestinationId));
+	});
+	SendSelections();
+}
+
+void AHypertubeDestinationSubsystem::CancelTrips(AFGPipeHyperStart* Entrance)
+{
+	const FHypertubeDestinationRecord* Record = FindDestination(Entrance);
+	if (Record == nullptr)
+	{
+		return;
+	}
+
+	const FGuid Id = Record->DestinationId;
+	for (auto& [Player, PlayerTrips] : Trips)
+	{
+		PlayerTrips.RemoveAll([&Id](const FTrip& Trip) { return Trip.SourceId == Id || Trip.DestinationId == Id; });
+	}
+	for (auto It = ActiveRoutes.CreateIterator(); It; ++It)
+	{
+		if (It->Value.DestinationId == Id)
+		{
+			It.RemoveCurrent();
+		}
+	}
+	SendSelections();
+}
+
+void AHypertubeDestinationSubsystem::PlanRide(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance)
+{
+	ActiveRoutes.Remove(Player);
+
+	const FHypertubeDestinationRecord* SourceRecord = FindDestination(Entrance);
+	const FHypertubeDestinationRecord* DestinationRecord = FindDestination(GetSelectedDestination(Player, Entrance));
+	FHypertubeRoutePlan Route;
+	if (SourceRecord == nullptr || DestinationRecord == nullptr || !UHypertubeRoutePlanner::FindRoute(Player, Entrance, DestinationRecord->Entrance.Get(), Route))
+	{
+		return;
+	}
+
+	Route.SourceId = SourceRecord->DestinationId;
+	Route.DestinationId = DestinationRecord->DestinationId;
+	ActiveRoutes.Add(Player, MoveTemp(Route));
+}
+
+void AHypertubeDestinationSubsystem::StartRide(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance)
+{
+	RemoveTrips(Player, Entrance);
+}
+
+void AHypertubeDestinationSubsystem::FinishRide(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance)
+{
+	const FHypertubeRoutePlan* Route = ActiveRoutes.Find(Player);
+	const FHypertubeDestinationRecord* EntranceRecord = FindDestination(Entrance);
+	if (Route == nullptr || EntranceRecord == nullptr || Route->CurrentDecisionIndex != Route->Decisions.Num() || Route->DestinationId != EntranceRecord->DestinationId)
+	{
+		return;
+	}
+
+	SetTrip(Player, Entrance, {Route->SourceId, Route->DestinationId, true});
 }
 
 const FHypertubeRoutePlan* AHypertubeDestinationSubsystem::GetActiveRoute(AFGCharacterPlayer* Player) const
@@ -399,26 +512,24 @@ const FHypertubeRoutePlan* AHypertubeDestinationSubsystem::GetActiveRoute(AFGCha
 
 void AHypertubeDestinationSubsystem::ClearActiveRoute(AFGCharacterPlayer* Player)
 {
-	if (ActiveRoutes.Remove(Player) > 0)
-	{
-		SendSelections();
-	}
-}
-
-void AHypertubeDestinationSubsystem::ClearAllRoutes()
-{
-	ActiveRoutes.Empty();
-	SendSelections();
+	ActiveRoutes.Remove(Player);
 }
 
 TArray<FHypertubeSelection> AHypertubeDestinationSubsystem::GetSelections(AFGCharacterPlayer* Player) const
 {
-	const FHypertubeRoutePlan* Route = IsValid(Player) ? ActiveRoutes.Find(Player) : nullptr;
-	if (Route != nullptr && Route->TopologyRevision == TopologyRevision)
+	TArray<FHypertubeSelection> Selections;
+	if (const TArray<FTrip>* PlayerTrips = IsValid(Player) ? Trips.Find(Player) : nullptr)
 	{
-		return {{Route->SourceId, Route->DestinationId}};
+		for (const FTrip& Trip : *PlayerTrips)
+		{
+			Selections.Add({Trip.SourceId, Trip.DestinationId});
+			if (Trip.bBothWays)
+			{
+				Selections.Add({Trip.DestinationId, Trip.SourceId});
+			}
+		}
 	}
-	return {};
+	return Selections;
 }
 
 void AHypertubeDestinationSubsystem::SendSelections()
@@ -439,6 +550,11 @@ void AHypertubeDestinationSubsystem::SendSelections()
 void AHypertubeDestinationSubsystem::OnPossessedPawnChanged(APawn*, APawn*)
 {
 	SendSelections();
+}
+
+void AHypertubeDestinationSubsystem::ClearSelection(AFGCharacterPlayer* Player, AFGPipeHyperStart* Entrance)
+{
+	RemoveTrips(Player, Entrance, true);
 }
 
 void AHypertubeDestinationSubsystem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
