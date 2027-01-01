@@ -5,15 +5,15 @@
 #include "Engine/World.h"
 #include "FGCharacterPlayer.h"
 #include "FGPipeConnectionComponent.h"
+#include "FGPlayerController.h"
+#include "HypertubeDestinationOverlay.h"
+#include "HypertubeDestinationRCO.h"
 #include "HypertubeRoutePlanner.h"
 #include "Net/UnrealNetwork.h"
 #include "Subsystem/SubsystemActorManager.h"
 
 namespace
 {
-	constexpr int32 HypertubeDestinationMaxNameLength = 64;
-	const TCHAR* HypertubeDestinationDefaultName = TEXT("Unnamed Hypertube Entrance");
-
 	bool PrimeVanillaJunctionSelection(AFGCharacterPlayer* Player, const FHypertubeRouteDecision& Decision)
 	{
 		if (!IsValid(Player) || !IsValid(Decision.IncomingConnection.Get()) || !IsValid(Decision.OutgoingConnection.Get()))
@@ -34,6 +34,26 @@ AHypertubeDestinationSubsystem::AHypertubeDestinationSubsystem()
 void AHypertubeDestinationSubsystem::Init()
 {
 	Super::Init();
+}
+
+void AHypertubeDestinationSubsystem::BeginPlay()
+{
+	Super::BeginPlay();
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		// Unlike a timer, this also runs while the game is paused.
+		Overlay = MakeShared<FHypertubeDestinationOverlay>();
+		OverlayTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float) {
+			Overlay->Update(GetWorld());
+			return true;
+		}), 0.1f);
+	}
+}
+
+void AHypertubeDestinationSubsystem::EndPlay(const EEndPlayReason::Type Reason)
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(OverlayTicker);
+	Super::EndPlay(Reason);
 }
 
 AHypertubeDestinationSubsystem* AHypertubeDestinationSubsystem::Get(const UObject* WorldContext)
@@ -85,7 +105,7 @@ void AHypertubeDestinationSubsystem::MarkEntranceUnavailable(AFGPipeHyperStart* 
 	}
 
 	++TopologyRevision;
-	ActiveRoutes.Empty();
+	ClearAllRoutes();
 }
 
 bool AHypertubeDestinationSubsystem::RemoveEntrance(AFGPipeHyperStart* Entrance)
@@ -103,7 +123,7 @@ bool AHypertubeDestinationSubsystem::RemoveEntrance(AFGPipeHyperStart* Entrance)
 	if (RemovedCount > 0)
 	{
 		++TopologyRevision;
-		ActiveRoutes.Empty();
+		ClearAllRoutes();
 		ForceNetUpdate();
 		OnDestinationsChanged.Broadcast();
 	}
@@ -201,12 +221,14 @@ TArray<FHypertubeDestinationRecord> AHypertubeDestinationSubsystem::GetReachable
 
 TArray<FHypertubeDestinationOption> AHypertubeDestinationSubsystem::GetReachableDestinationOptions(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source) const
 {
+	const FGuid SelectedId = GetSelectedDestination(Player, Source);
 	TArray<FHypertubeDestinationOption> Result;
 	for (const FHypertubeDestinationRecord& Record : GetReachableDestinations(Player, Source))
 	{
 		FHypertubeDestinationOption& Option = Result.AddDefaulted_GetRef();
 		Option.DestinationId = Record.DestinationId;
 		Option.DisplayName = Record.DisplayName;
+		Option.bIsSelected = Record.DestinationId == SelectedId;
 	}
 	return Result;
 }
@@ -219,6 +241,17 @@ bool AHypertubeDestinationSubsystem::GetDestinationForEntrance(AFGPipeHyperStart
 		return true;
 	}
 	return false;
+}
+
+FGuid AHypertubeDestinationSubsystem::GetSelectedDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source) const
+{
+	const FHypertubeDestinationRecord* SourceRecord = FindDestination(Source);
+	const FHypertubeRoutePlan* Route = ActiveRoutes.Find(Player);
+	if (SourceRecord == nullptr || Route == nullptr || Route->SourceId != SourceRecord->DestinationId || Route->TopologyRevision != TopologyRevision)
+	{
+		return {};
+	}
+	return Route->DestinationId;
 }
 
 bool AHypertubeDestinationSubsystem::SelectDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, AFGPipeHyperStart* Destination)
@@ -246,6 +279,7 @@ bool AHypertubeDestinationSubsystem::SelectDestination(AFGCharacterPlayer* Playe
 	Route.TopologyRevision = TopologyRevision;
 	FHypertubeRoutePlan& StoredRoute = ActiveRoutes.FindOrAdd(Player);
 	StoredRoute = MoveTemp(Route);
+	SendSelections();
 
 	if (StoredRoute.Decisions.IsValidIndex(StoredRoute.CurrentDecisionIndex))
 	{
@@ -281,7 +315,7 @@ bool AHypertubeDestinationSubsystem::PrepareJunctionRoute(AFGCharacterPlayer* Pl
 
 	if (Route->TopologyRevision != TopologyRevision || !Route->Decisions.IsValidIndex(Route->CurrentDecisionIndex))
 	{
-		ActiveRoutes.Remove(Player);
+		ClearActiveRoute(Player);
 		return false;
 	}
 
@@ -290,7 +324,7 @@ bool AHypertubeDestinationSubsystem::PrepareJunctionRoute(AFGCharacterPlayer* Pl
 	{
 		if (Route->LastRoutedJunction.Get() == Junction)
 		{
-			ActiveRoutes.Remove(Player);
+			ClearActiveRoute(Player);
 		}
 		return false;
 	}
@@ -324,26 +358,26 @@ bool AHypertubeDestinationSubsystem::TryRouteJunctionExit(AFGCharacterPlayer* Pl
 			return true;
 		}
 
-		ActiveRoutes.Remove(Player);
+		ClearActiveRoute(Player);
 		return false;
 	}
 
 	if (Route->TopologyRevision != TopologyRevision || !Route->Decisions.IsValidIndex(Route->CurrentDecisionIndex))
 	{
-		ActiveRoutes.Remove(Player);
+		ClearActiveRoute(Player);
 		return false;
 	}
 
 	const FHypertubeRouteDecision& Decision = Route->Decisions[Route->CurrentDecisionIndex];
 	if (Decision.Junction != Junction)
 	{
-		ActiveRoutes.Remove(Player);
+		ClearActiveRoute(Player);
 		return false;
 	}
 
 	if (!IsValid(Decision.OutgoingConnection.Get()))
 	{
-		ActiveRoutes.Remove(Player);
+		ClearActiveRoute(Player);
 		return false;
 	}
 
@@ -365,7 +399,46 @@ const FHypertubeRoutePlan* AHypertubeDestinationSubsystem::GetActiveRoute(AFGCha
 
 void AHypertubeDestinationSubsystem::ClearActiveRoute(AFGCharacterPlayer* Player)
 {
-	ActiveRoutes.Remove(Player);
+	if (ActiveRoutes.Remove(Player) > 0)
+	{
+		SendSelections();
+	}
+}
+
+void AHypertubeDestinationSubsystem::ClearAllRoutes()
+{
+	ActiveRoutes.Empty();
+	SendSelections();
+}
+
+TArray<FHypertubeSelection> AHypertubeDestinationSubsystem::GetSelections(AFGCharacterPlayer* Player) const
+{
+	const FHypertubeRoutePlan* Route = IsValid(Player) ? ActiveRoutes.Find(Player) : nullptr;
+	if (Route != nullptr && Route->TopologyRevision == TopologyRevision)
+	{
+		return {{Route->SourceId, Route->DestinationId}};
+	}
+	return {};
+}
+
+void AHypertubeDestinationSubsystem::SendSelections()
+{
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		AFGPlayerController* Controller = Cast<AFGPlayerController>(It->Get());
+		UHypertubeDestinationRCO* RCO = IsValid(Controller) ? Controller->GetRemoteCallObjectOfClass<UHypertubeDestinationRCO>() : nullptr;
+		if (RCO != nullptr)
+		{
+			// A new character has no selection.
+			Controller->OnPossessedPawnChanged.AddUniqueDynamic(this, &AHypertubeDestinationSubsystem::OnPossessedPawnChanged);
+			RCO->SetSelections(GetSelections(Cast<AFGCharacterPlayer>(Controller->GetControlledCharacter())));
+		}
+	}
+}
+
+void AHypertubeDestinationSubsystem::OnPossessedPawnChanged(APawn*, APawn*)
+{
+	SendSelections();
 }
 
 void AHypertubeDestinationSubsystem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

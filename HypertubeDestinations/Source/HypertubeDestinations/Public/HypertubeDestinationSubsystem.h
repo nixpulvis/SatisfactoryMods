@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "CoreMinimal.h"
 #include "FGSaveInterface.h"
 #include "HypertubeDestinationTypes.h"
@@ -9,6 +10,7 @@
 class AFGCharacterPlayer;
 class AFGBuildablePipeHyperJunction;
 class AFGPipeHyperStart;
+class FHypertubeDestinationOverlay;
 class UFGPipeConnectionComponentBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FHypertubeDestinationsChanged);
@@ -50,6 +52,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hypertube Destinations")
 	bool GetDestinationForEntrance(AFGPipeHyperStart* Entrance, FHypertubeDestinationRecord& OutDestination) const;
 
+	/** Where the player's next ride from this entrance goes. Invalid without a selection. Server only. */
+	FGuid GetSelectedDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source) const;
+
 	bool SelectDestination(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, AFGPipeHyperStart* Destination);
 	bool SelectDestinationById(AFGCharacterPlayer* Player, AFGPipeHyperStart* Source, const FGuid& DestinationId);
 	bool PrepareJunctionRoute(AFGCharacterPlayer* Player, AFGBuildablePipeHyperJunction* Junction, UFGPipeConnectionComponentBase* IncomingConnection, UFGPipeConnectionComponentBase*& OutgoingConnection);
@@ -69,10 +74,20 @@ public:
 
 protected:
 	virtual void Init() override;
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
 	UFUNCTION()
 	void OnRep_Destinations();
+
+	UFUNCTION()
+	void OnPossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
+
+	void ClearAllRoutes();
+	TArray<FHypertubeSelection> GetSelections(AFGCharacterPlayer* Player) const;
+	/** Call this after a change to the routes, so that the players see it. */
+	void SendSelections();
 
 	FHypertubeDestinationRecord* FindMutableDestination(AFGPipeHyperStart* Entrance);
 	const FHypertubeDestinationRecord* FindDestination(AFGPipeHyperStart* Entrance) const;
@@ -82,5 +97,8 @@ private:
 	TArray<FHypertubeDestinationRecord> Destinations;
 
 	TMap<TWeakObjectPtr<AFGCharacterPlayer>, FHypertubeRoutePlan> ActiveRoutes;
+	TSharedPtr<FHypertubeDestinationOverlay> Overlay;
+	FTSTicker::FDelegateHandle OverlayTicker;
+
 	int32 TopologyRevision = 0;
 };

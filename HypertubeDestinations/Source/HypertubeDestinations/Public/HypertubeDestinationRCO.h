@@ -34,6 +34,12 @@ public:
 	UFUNCTION(Server, Reliable, WithValidation, BlueprintCallable, Category = "Hypertube Destinations")
 	void Server_CancelRoute();
 
+	/** Where the owning player's next rides go. Server only. */
+	void SetSelections(const TArray<FHypertubeSelection>& NewSelections);
+
+	/** Where the owning player's next ride from the entrance goes. Empty if there is no destination. */
+	FString GetSelectedDestinationName(const AFGPipeHyperStart* Entrance) const;
+
 	UPROPERTY(BlueprintAssignable, Category = "Hypertube Destinations")
 	FHypertubeDestinationOptionsReceived OnDestinationOptionsReceived;
 
@@ -49,4 +55,7 @@ private:
 
 	UPROPERTY(Replicated)
 	bool bForceNetField = false;
+
+	UPROPERTY(Replicated)
+	TArray<FHypertubeSelection> Selections;
 };

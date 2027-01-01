@@ -5,17 +5,13 @@
 #include "HypertubeDestinationSubsystem.h"
 #include "Net/UnrealNetwork.h"
 
-namespace
-{
-constexpr int32 HypertubeRcoMaxDestinationNameLength = 64;
-}
-
 UHypertubeDestinationRCO::UHypertubeDestinationRCO() = default;
 
 void UHypertubeDestinationRCO::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UHypertubeDestinationRCO, bForceNetField);
+	DOREPLIFETIME(UHypertubeDestinationRCO, Selections);
 }
 
 void UHypertubeDestinationRCO::Server_SetDestinationName_Implementation(AFGPipeHyperStart* Entrance, const FString& NewName)
@@ -31,7 +27,7 @@ void UHypertubeDestinationRCO::Server_SetDestinationName_Implementation(AFGPipeH
 bool UHypertubeDestinationRCO::Server_SetDestinationName_Validate(AFGPipeHyperStart* Entrance, const FString& NewName)
 {
 	const FString TrimmedName = NewName.TrimStartAndEnd();
-	return IsValid(GetOwnerPlayerCharacter()) && IsValid(Entrance) && !TrimmedName.IsEmpty() && TrimmedName.Len() <= HypertubeRcoMaxDestinationNameLength;
+	return IsValid(GetOwnerPlayerCharacter()) && IsValid(Entrance) && !TrimmedName.IsEmpty() && TrimmedName.Len() <= HypertubeDestinationMaxNameLength;
 }
 
 void UHypertubeDestinationRCO::Client_ReceiveDestinationNameResult_Implementation(bool Success)
@@ -65,6 +61,12 @@ void UHypertubeDestinationRCO::Server_RequestDestinationOptions_Implementation(A
 		if (Subsystem->GetDestinationForEntrance(Source, SourceRecord))
 		{
 			SourceDisplayName = SourceRecord.DisplayName;
+		}
+
+		// The window shows a route from this entrance. It cancels any other route.
+		if (!Subsystem->GetSelectedDestination(Player, Source).IsValid())
+		{
+			Subsystem->ClearActiveRoute(Player);
 		}
 		Client_ReceiveDestinationOptions(SourceDisplayName, Subsystem->GetReachableDestinationOptions(Player, Source));
 	}
@@ -108,4 +110,25 @@ void UHypertubeDestinationRCO::Server_CancelRoute_Implementation()
 bool UHypertubeDestinationRCO::Server_CancelRoute_Validate()
 {
 	return IsValid(GetOwnerPlayerCharacter());
+}
+
+void UHypertubeDestinationRCO::SetSelections(const TArray<FHypertubeSelection>& NewSelections)
+{
+	Selections = NewSelections;
+}
+
+FString UHypertubeDestinationRCO::GetSelectedDestinationName(const AFGPipeHyperStart* Entrance) const
+{
+	const AHypertubeDestinationSubsystem* Subsystem = Selections.IsEmpty() ? nullptr : AHypertubeDestinationSubsystem::Get(this);
+	if (Subsystem == nullptr)
+	{
+		return FString();
+	}
+
+	const TArray<FHypertubeDestinationRecord> Destinations = Subsystem->GetAvailableDestinations();
+	const FHypertubeDestinationRecord* Source = Destinations.FindByPredicate([Entrance](const FHypertubeDestinationRecord& Record) { return Record.Entrance == Entrance; });
+	const FHypertubeSelection* Selection = Source != nullptr ? Selections.FindByPredicate([Source](const FHypertubeSelection& Other) { return Other.SourceId == Source->DestinationId; }) : nullptr;
+	const FHypertubeDestinationRecord* Destination =
+		Selection != nullptr ? Destinations.FindByPredicate([Selection](const FHypertubeDestinationRecord& Record) { return Record.DestinationId == Selection->DestinationId; }) : nullptr;
+	return Destination != nullptr ? Destination->DisplayName : FString();
 }

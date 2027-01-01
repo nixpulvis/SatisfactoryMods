@@ -7,6 +7,9 @@ class AFGBuildablePipeHyperJunction;
 class AFGPipeHyperStart;
 class UFGPipeConnectionComponentBase;
 
+inline constexpr int32 HypertubeDestinationMaxNameLength = 64;
+inline constexpr const TCHAR* HypertubeDestinationDefaultName = TEXT("Unnamed Hypertube Entrance");
+
 USTRUCT(BlueprintType)
 struct HYPERTUBEDESTINATIONS_API FHypertubeDestinationRecord
 {
@@ -32,6 +35,28 @@ struct HYPERTUBEDESTINATIONS_API FHypertubeDestinationOption
 
 	UPROPERTY(BlueprintReadWrite, Category = "Hypertube Destinations")
 	FString DisplayName;
+
+	/** The player's next ride from this entrance goes here. */
+	UPROPERTY(BlueprintReadWrite, Category = "Hypertube Destinations")
+	bool bIsSelected = false;
+};
+
+/** The player's next ride from the source goes to the destination. */
+USTRUCT()
+struct HYPERTUBEDESTINATIONS_API FHypertubeSelection
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid SourceId;
+
+	UPROPERTY()
+	FGuid DestinationId;
+
+	bool operator==(const FHypertubeSelection& Other) const
+	{
+		return SourceId == Other.SourceId && DestinationId == Other.DestinationId;
+	}
 };
 
 USTRUCT(BlueprintType)
